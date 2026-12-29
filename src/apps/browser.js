@@ -28,7 +28,8 @@ export function openBrowser(initialUrl = 'google://home') {
 
     let currentGoogleUser = getActiveGoogleUser();
 
-    const isUpgraded = localStorage.getItem('krypton_upgraded_lts') === 'true' || localStorage.getItem('krypton_os_version') === '1.0.0.0';
+    const isLiveUsb = sessionStorage.getItem('krypton_current_boot_medium') === 'live_usb';
+    const isUpgraded = !isLiveUsb;
 
     if (!isUpgraded) {
         // Intentionally Buggy Vintage 90s Alpha Browser Chrome
@@ -202,6 +203,13 @@ export function openBrowser(initialUrl = 'google://home') {
         }
     });
 
+    const onIframeNavMessage = (e) => {
+        if (e.data && e.data.type === 'krypton_navigate' && e.data.url) {
+            navigateTo(e.data.url);
+        }
+    };
+    window.addEventListener('message', onIframeNavMessage);
+
     updateGoogleBadge();
     navigateTo(initialUrl, false);
 
@@ -211,7 +219,10 @@ export function openBrowser(initialUrl = 'google://home') {
         icon: '🌐',
         width: 980,
         height: 660,
-        content: content
+        content: content,
+        onClose: () => {
+            window.removeEventListener('message', onIframeNavMessage);
+        }
     });
 }
 
@@ -841,7 +852,7 @@ function renderYouTubeView(url, viewport, navigateTo) {
                         src="https://www.youtube-nocookie.com/embed/${activeVideoId}?autoplay=1&rel=0" 
                         title="YouTube video player" 
                         style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none;"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
                         allowfullscreen
                     ></iframe>
                 </div>
@@ -899,58 +910,345 @@ function extractYouTubeVideoId(url) {
 }
 
 /* --------------------------------------------------------------------------
-   Universal Web Engine (Live Iframe + Reader Mode + Direct Tab)
+   Quantum Universal Web Engine (Multi-Proxy, HTML Rewriting & CORS/X-Frame Bypass)
    -------------------------------------------------------------------------- */
+async function fetchViaProxyChain(targetUrl) {
+    const proxies = [
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`,
+        `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+    ];
+
+    for (let i = 0; i < proxies.length; i++) {
+        const proxyUrl = proxies[i];
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 6000);
+            const res = await fetch(proxyUrl, { signal: controller.signal });
+            clearTimeout(timeoutId);
+            if (res.ok) {
+                const text = await res.text();
+                if (text && text.trim().length > 40 && !text.includes('Attention Required! | Cloudflare') && !text.includes('Access Denied') && !text.includes('403 Forbidden')) {
+                    return { ok: true, html: text, isHtml: true, proxyIndex: i + 1 };
+                }
+            }
+        } catch (err) {
+            // Attempt next proxy in cascade
+        }
+    }
+
+    // Ultimate Resilient Fallback: Jina AI Web Reader (Bypasses WAF, Apple/Cloudflare botwall, CSP frame-ancestors)
+    try {
+        const jinaUrl = `https://r.jina.ai/${targetUrl}`;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 7500);
+        const res = await fetch(jinaUrl, { signal: controller.signal });
+        clearTimeout(timeoutId);
+        if (res.ok) {
+            const markdown = await res.text();
+            if (markdown && markdown.trim().length > 30) {
+                return { ok: true, markdown: markdown, isMarkdown: true, proxyIndex: 99 };
+            }
+        }
+    } catch (err) {}
+
+    return { ok: false, error: 'All proxies timed out' };
+}
+
+function convertMarkdownToRichHtml(markdown, targetUrl) {
+    let cleanUrl = targetUrl;
+    if (!cleanUrl.endsWith('/') && !cleanUrl.split('/').pop().includes('.')) {
+        cleanUrl += '/';
+    }
+
+    let parsedHost = 'Target Host';
+    try {
+        parsedHost = new URL(targetUrl).hostname;
+    } catch (e) {
+        parsedHost = targetUrl;
+    }
+
+    // Convert markdown elements to rich HTML
+    let bodyContent = markdown
+        .replace(/^### (.*$)/gim, '<h3 style="color: #00e5ff; margin-top: 18px; margin-bottom: 8px; font-size: 16px;">$1</h3>')
+        .replace(/^## (.*$)/gim, '<h2 style="color: #f8fafc; margin-top: 22px; margin-bottom: 10px; font-size: 19px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px;">$1</h2>')
+        .replace(/^# (.*$)/gim, '<h1 style="color: #ffffff; margin-top: 24px; margin-bottom: 12px; font-size: 24px;">$1</h1>')
+        .replace(/\*\*\*(.*?)\*\*\*/gim, '<strong><em>$1</em></strong>')
+        .replace(/\*\*(.*?)\*\*/gim, '<strong style="color: #fff;">$1</strong>')
+        .replace(/\*(.*?)\*/gim, '<em>$1</em>')
+        .replace(/!\[([^\]]*)\]\(([^)]+)\)/gim, '<div style="margin: 14px 0; text-align: center;"><img src="$2" alt="$1" style="max-width: 100%; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 4px 12px rgba(0,0,0,0.5);"></div>')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/gim, '<a href="$2" style="color: #00e5ff; text-decoration: underline; font-weight: 500;">$1</a>')
+        .replace(/^\> (.*$)/gim, '<blockquote style="border-left: 3px solid #00e5ff; padding: 6px 14px; margin: 10px 0; background: rgba(0,229,255,0.06); color: #cbd5e1; border-radius: 0 4px 4px 0;">$1</blockquote>')
+        .replace(/^\s*-\s+(.*$)/gim, '<li style="margin-bottom: 4px; color: #cbd5e1;">$1</li>')
+        .replace(/^\s*\*\s+(.*$)/gim, '<li style="margin-bottom: 4px; color: #cbd5e1;">$1</li>')
+        .replace(/\n\n+/g, '</p><p style="margin-bottom: 12px; line-height: 1.65; color: #cbd5e1;">');
+
+    return `
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="utf-8">
+            <base href="${cleanUrl}">
+            <style>
+                body {
+                    margin: 0;
+                    padding: 24px;
+                    background: #0d111a;
+                    color: #cbd5e1;
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                    font-size: 14px;
+                    line-height: 1.6;
+                    word-wrap: break-word;
+                }
+                a { color: #00e5ff; }
+                a:hover { text-decoration: underline; }
+                .banner {
+                    padding: 10px 14px;
+                    background: rgba(0, 229, 255, 0.08);
+                    border: 1px solid rgba(0, 229, 255, 0.25);
+                    border-radius: 8px;
+                    margin-bottom: 20px;
+                    font-size: 12px;
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    color: #00e5ff;
+                }
+            </style>
+        </head>
+        <body>
+            <div class="banner">
+                <span>⚡ <strong>Quantum Protected Mode</strong>: Rendered live content for <strong>${escapeHtml(parsedHost)}</strong> (Bypassed CSP frame-ancestors & Botwall restrictions).</span>
+            </div>
+            <div class="content">
+                <p style="margin-bottom: 12px; line-height: 1.65; color: #cbd5e1;">${bodyContent}</p>
+            </div>
+            <script>
+                document.addEventListener('click', function(e) {
+                    var link = e.target.closest('a');
+                    if (link && link.href) {
+                        var href = link.href;
+                        if (href.startsWith('http://') || href.startsWith('https://')) {
+                            e.preventDefault();
+                            window.parent.postMessage({ type: 'krypton_navigate', url: href }, '*');
+                        }
+                    }
+                }, true);
+            </script>
+        </body>
+        </html>
+    `;
+}
+
+function processAndRewriteHtml(rawHtml, targetUrl) {
+    try {
+        let cleanUrl = targetUrl;
+        if (!cleanUrl.endsWith('/') && !cleanUrl.split('/').pop().includes('.')) {
+            cleanUrl += '/';
+        }
+        const baseTag = `<base href="${cleanUrl}">`;
+        
+        // Remove restrictive CSP meta tags and X-Frame headers
+        let cleaned = rawHtml
+            .replace(/<meta[^>]*http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '')
+            .replace(/<meta[^>]*http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '')
+            .replace(/<meta[^>]*name=["']?referrer["']?[^>]*>/gi, '');
+
+        // Inject base tag
+        if (/<head[^>]*>/i.test(cleaned)) {
+            cleaned = cleaned.replace(/<head[^>]*>/i, `$&${baseTag}`);
+        } else {
+            cleaned = `${baseTag}${cleaned}`;
+        }
+
+        // Script to intercept in-page navigation and link clicks to route within Krypton browser
+        const interceptScript = `
+            <script>
+                (function() {
+                    document.addEventListener('click', function(e) {
+                        var link = e.target.closest('a');
+                        if (link && link.href) {
+                            var href = link.href;
+                            if (href.startsWith('http://') || href.startsWith('https://')) {
+                                e.preventDefault();
+                                window.parent.postMessage({ type: 'krypton_navigate', url: href }, '*');
+                            }
+                        }
+                    }, true);
+                })();
+            </script>
+        `;
+
+        if (/<\/body>/i.test(cleaned)) {
+            cleaned = cleaned.replace(/<\/body>/i, `${interceptScript}</body>`);
+        } else {
+            cleaned += interceptScript;
+        }
+
+        return cleaned;
+    } catch (e) {
+        return rawHtml;
+    }
+}
+
 function renderUniversalWebFrame(url, viewport, navigateTo) {
     viewport.innerHTML = `
-        <div style="background: #111422; padding: 6px 14px; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 12px; display: flex; justify-content: space-between; align-items: center; color: #8892b0;">
-            <div style="display: flex; gap: 8px; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%;">
-                <span style="color: #4285F4;">🔒</span>
+        <div style="background: #111422; padding: 6px 14px; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 12px; display: flex; justify-content: space-between; align-items: center; color: #8892b0; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; gap: 8px; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%;">
+                <span style="color: #00e5ff;">⚡</span>
+                <span id="wb-status-tag" style="color: #00e5ff; font-weight: 700; font-size: 10px; background: rgba(0,229,255,0.12); border: 1px solid rgba(0,229,255,0.3); padding: 1px 6px; border-radius: 4px;">QUANTUM PROXY</span>
                 <span style="color: #cbd5e1; font-family: monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(url)}</span>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-                <button id="wb-btn-direct-frame" style="padding: 3px 8px; background: rgba(66,133,244,0.15); border: 1px solid #4285F4; border-radius: 4px; color: #4285F4; font-size: 11px; cursor: pointer;">🌐 Live Frame</button>
-                <button id="wb-btn-reader" style="padding: 3px 8px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; color: #cbd5e1; font-size: 11px; cursor: pointer;">⚡ Reader Mode</button>
-                <a href="${url}" target="_blank" rel="noopener noreferrer" style="color: #34A853; text-decoration: none; font-size: 11px; padding: 3px 8px; background: rgba(52,168,83,0.1); border: 1px solid #34A853; border-radius: 4px;">↗️ Direct Tab</a>
+            <div style="display: flex; gap: 6px; align-items: center;">
+                <button id="wb-btn-quantum" style="padding: 4px 10px; background: rgba(0,229,255,0.18); border: 1px solid #00e5ff; border-radius: 4px; color: #00e5ff; font-size: 11px; font-weight: 600; cursor: pointer;">⚡ Quantum Proxy</button>
+                <button id="wb-btn-direct-frame" style="padding: 4px 10px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; color: #cbd5e1; font-size: 11px; cursor: pointer;">🌐 Direct Frame</button>
+                <button id="wb-btn-reader" style="padding: 4px 10px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 4px; color: #cbd5e1; font-size: 11px; cursor: pointer;">📖 Reader</button>
+                <a href="${url}" target="_blank" rel="noopener noreferrer" style="color: #34A853; text-decoration: none; font-size: 11px; padding: 4px 10px; background: rgba(52,168,83,0.1); border: 1px solid #34A853; border-radius: 4px; font-weight: 600;">↗️ Direct Tab</a>
             </div>
         </div>
-        <div id="wb-content-host" style="flex: 1; width: 100%; height: 100%; position: relative;">
+        <div id="wb-content-host" style="flex: 1; width: 100%; height: 100%; position: relative; background: #0d111a;">
+            <!-- Loaded by engine -->
+        </div>
+    `;
+
+    const host = viewport.querySelector('#wb-content-host');
+    const statusTag = viewport.querySelector('#wb-status-tag');
+    const btnQuantum = viewport.querySelector('#wb-btn-quantum');
+    const btnDirectFrame = viewport.querySelector('#wb-btn-direct-frame');
+    const btnReader = viewport.querySelector('#wb-btn-reader');
+
+    const setModeActive = (activeBtn) => {
+        [btnQuantum, btnDirectFrame, btnReader].forEach(b => {
+            if (b) {
+                b.style.background = 'rgba(255,255,255,0.06)';
+                b.style.borderColor = 'rgba(255,255,255,0.15)';
+                b.style.color = '#cbd5e1';
+                b.style.fontWeight = 'normal';
+            }
+        });
+        if (activeBtn) {
+            activeBtn.style.background = 'rgba(0,229,255,0.18)';
+            activeBtn.style.borderColor = '#00e5ff';
+            activeBtn.style.color = '#00e5ff';
+            activeBtn.style.fontWeight = '600';
+        }
+    };
+
+    const loadQuantum = async () => {
+        setModeActive(btnQuantum);
+        if (statusTag) {
+            statusTag.textContent = 'QUANTUM PROXY';
+            statusTag.style.color = '#00e5ff';
+        }
+        if (!host) return;
+
+        host.innerHTML = `
+            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; background: #0c0e17; color: #00e5ff; font-family: monospace; font-size: 13px; gap: 12px;">
+                <div style="font-size: 32px; animation: spin 1s infinite linear;">⚡</div>
+                <div style="font-weight: bold; color: #fff;">Bypassing CORS & X-Frame Limits...</div>
+                <div style="color: #64748b; font-size: 11px;">Fetching live DOM and assets for <span style="color: #94a3b8;">${escapeHtml(url)}</span></div>
+            </div>
+        `;
+
+        const result = await fetchViaProxyChain(url);
+        if (result.ok) {
+            let finalHtml = '';
+            if (result.isMarkdown) {
+                finalHtml = convertMarkdownToRichHtml(result.markdown, url);
+            } else {
+                finalHtml = processAndRewriteHtml(result.html, url);
+            }
+
+            host.innerHTML = `
+                <iframe 
+                    id="wb-quantum-iframe"
+                    class="browser-iframe" 
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    style="width: 100%; height: 100%; border: none; background: #0d111a;"
+                ></iframe>
+            `;
+            const iframe = host.querySelector('#wb-quantum-iframe');
+            if (iframe) {
+                iframe.srcdoc = finalHtml;
+            }
+        } else {
+            renderFallbackHub(url, host, navigateTo);
+        }
+    };
+
+    const loadDirectFrame = () => {
+        setModeActive(btnDirectFrame);
+        if (statusTag) {
+            statusTag.textContent = 'DIRECT FRAME';
+            statusTag.style.color = '#4285F4';
+        }
+        if (!host) return;
+
+        host.innerHTML = `
             <iframe 
                 id="wb-live-iframe"
                 class="browser-iframe" 
                 src="${url}" 
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 loading="lazy"
                 style="width: 100%; height: 100%; border: none; background: #fff;"
             ></iframe>
-        </div>
-    `;
+        `;
+    };
 
-    const host = viewport.querySelector('#wb-content-host');
-    const btnDirectFrame = viewport.querySelector('#wb-btn-direct-frame');
-    const btnReader = viewport.querySelector('#wb-btn-reader');
+    const loadReader = () => {
+        setModeActive(btnReader);
+        if (statusTag) {
+            statusTag.textContent = 'READER MODE';
+            statusTag.style.color = '#a855f7';
+        }
+        loadReaderProxy(url, host);
+    };
+
+    btnQuantum?.addEventListener('click', () => {
+        sound.playClick();
+        loadQuantum();
+    });
 
     btnDirectFrame?.addEventListener('click', () => {
         sound.playClick();
-        if (host) {
-            host.innerHTML = `
-                <iframe 
-                    id="wb-live-iframe"
-                    class="browser-iframe" 
-                    src="${url}" 
-                    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    loading="lazy"
-                    style="width: 100%; height: 100%; border: none; background: #fff;"
-                ></iframe>
-            `;
-        }
+        loadDirectFrame();
     });
 
     btnReader?.addEventListener('click', () => {
         sound.playClick();
-        loadReaderProxy(url, host);
+        loadReader();
+    });
+
+    // Default to Quantum Proxy Engine
+    loadQuantum();
+}
+
+function renderFallbackHub(url, container, navigateTo) {
+    if (!container) return;
+    container.innerHTML = `
+        <div class="browser-inner-content" style="padding: 40px 20px; text-align: center; color: #cbd5e1; background: #0c0e17; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;">
+            <div style="font-size: 40px; margin-bottom: 12px;">🛡️</div>
+            <h3 style="color: #fff; font-size: 18px; margin: 0 0 8px 0;">Host Protected by Strict Security Policies</h3>
+            <p style="color: #94a3b8; font-size: 13px; max-width: 540px; line-height: 1.6; margin: 0 0 20px 0;">
+                The destination <code>${escapeHtml(url)}</code> enforces strict origin authentication (<code>frame-ancestors 'none'</code>) and anti-bot challenges.
+            </p>
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                <a href="${url}" target="_blank" rel="noopener noreferrer" style="padding: 10px 20px; background: #00e5ff; color: #000; font-weight: 700; font-size: 13px; border-radius: 6px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
+                    ↗️ Open in Native Tab
+                </a>
+                <button id="wb-retry-btn" style="padding: 10px 18px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: #fff; border-radius: 6px; cursor: pointer; font-size: 13px;">
+                    🔄 Retry Quantum Engine
+                </button>
+            </div>
+        </div>
+    `;
+
+    container.querySelector('#wb-retry-btn')?.addEventListener('click', () => {
+        sound.playClick();
+        renderUniversalWebFrame(url, container.parentElement, navigateTo);
     });
 }
 
@@ -958,8 +1256,8 @@ async function loadReaderProxy(url, container) {
     if (!container) return;
     container.innerHTML = `
         <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: #4285F4; font-family: monospace; font-size: 14px;">
-            <div style="font-size: 24px; margin-bottom: 12px; animation: spin 1s infinite linear;">⚡</div>
-            <div>Rendering Unrestricted Reader Mode for ${escapeHtml(url)}...</div>
+            <div style="font-size: 24px; margin-bottom: 12px; animation: spin 1s infinite linear;">📖</div>
+            <div>Rendering Clean Reader View for ${escapeHtml(url)}...</div>
         </div>
     `;
 
@@ -972,7 +1270,7 @@ async function loadReaderProxy(url, container) {
         container.innerHTML = `
             <div class="browser-inner-content" style="padding: 24px; max-width: 820px; margin: 0 auto; color: #cbd5e1; font-family: system-ui, sans-serif; line-height: 1.7; overflow-y: auto; height: 100%;">
                 <div style="padding: 10px 14px; background: rgba(66,133,244,0.08); border: 1px solid rgba(66,133,244,0.25); border-radius: 8px; margin-bottom: 20px; font-size: 12px; display: flex; justify-content: space-between; align-items: center;">
-                    <span>⚡ Unrestricted Reader Mode (Bypassing X-Frame-Options)</span>
+                    <span>📖 Clean Reader View (Bypassing CORS & X-Frame limits)</span>
                     <a href="${url}" target="_blank" rel="noopener noreferrer" style="color: #4285F4; text-decoration: none;">Open Original Site &rarr;</a>
                 </div>
                 <div style="white-space: pre-wrap; font-family: monospace; font-size: 13px; background: rgba(0,0,0,0.3); padding: 18px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">${escapeHtml(markdown)}</div>
@@ -1018,7 +1316,7 @@ function promptGoogleBrowserAuth(onSuccess) {
             Connect your Google account for user identity across KryptonOS:
         </div>
         <input type="email" id="g-browser-email" value="" placeholder="name@gmail.com" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 13px; font-family: inherit;">
-        <input type="text" id="g-browser-name" value="CreatorPoints" placeholder="Display Name" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 13px; font-family: inherit;">
+        <input type="text" id="g-browser-name" value="" placeholder="Display Name" style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e0; border-radius: 6px; font-size: 13px; font-family: inherit;">
         <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
             <button id="g-browser-cancel" style="padding: 6px 14px; background: #edf2f7; border: 1px solid #cbd5e0; border-radius: 6px; cursor: pointer; font-size: 12px;">Cancel</button>
             <button id="g-browser-confirm" style="padding: 6px 16px; background: #4285F4; color: #fff; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 12px;">Sign in</button>
@@ -1117,3 +1415,6 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
 }
+
+export { openBrowser as openKryptonBrowser, openBrowser as openWebBrowser };
+export default openBrowser;

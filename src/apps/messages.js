@@ -89,3 +89,6 @@ export function openMessages() {
         content: content
     });
 }
+
+export { openMessages as openSystemLogs };
+export default openMessages;

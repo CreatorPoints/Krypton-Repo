@@ -108,6 +108,7 @@ export function openSettings(initialTab = 'appearance') {
    1. Appearance Tab (Wallpapers, Themes, Accents)
    -------------------------------------------------------------------------- */
 function renderAppearanceTab(container) {
+    const isInstalled = localStorage.getItem('krypton_os_installed') === 'true';
     const currentWallpaper = localStorage.getItem('krypton_wallpaper') || 'aurora';
     const currentTheme = localStorage.getItem('krypton_theme') || 'theme-cyberpunk';
     const customBgUrl = localStorage.getItem('krypton_custom_wallpaper_url') || '';
@@ -131,6 +132,13 @@ function renderAppearanceTab(container) {
             <h3>🎨 Appearance & Desktop Styling</h3>
             <p class="settings-subtext">Customize desktop background wallpaper, interface themes, and typography.</p>
         </div>
+
+        ${!isInstalled ? `
+            <div style="padding: 10px 14px; background: rgba(245,158,11,0.12); border: 1px solid #f59e0b; border-radius: 8px; color: #fbbf24; font-size: 12px; margin-bottom: 14px; display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 16px;">🚧</span>
+                <div><strong>Work In Progress:</strong> Desktop wallpaper customization is preview-only in the Live Media installer session. Install KryptonOS to persist custom background settings.</div>
+            </div>
+        ` : ''}
 
         <!-- Wallpaper Section -->
         <div class="settings-section-box">
@@ -162,10 +170,15 @@ function renderAppearanceTab(container) {
 
         <!-- Desktop Theme Section -->
         <div class="settings-section-box">
-            <h4 class="section-title">Desktop Theme & Palette</h4>
+            <h4 class="section-title">Desktop Theme & Palette ${!isInstalled ? '<span style="color:#ef4444; font-size:11px; font-weight:normal;">(Locked in Live Media)</span>' : ''}</h4>
+            ${!isInstalled ? `
+                <div style="padding: 8px 12px; background: rgba(239,68,68,0.12); border: 1px solid #ef4444; border-radius: 6px; color: #fca5a5; font-size: 12px; margin-bottom: 12px;">
+                    🔒 <strong>Themes Locked:</strong> Modern desktop themes are only supported on the installed Krypton 1.0 LTS OS suite. Live Media is locked to the classic Alpha theme. Run <code>krypton-installer</code> to install the OS.
+                </div>
+            ` : ''}
             <div class="theme-select-grid">
                 ${themes.map(t => `
-                    <div class="theme-card ${currentTheme === t.id ? 'selected' : ''}" data-theme-id="${t.id}">
+                    <div class="theme-card ${currentTheme === t.id && isInstalled ? 'selected' : ''}" data-theme-id="${t.id}" style="${!isInstalled ? 'opacity: 0.55; cursor: not-allowed;' : ''}">
                         <div class="theme-color-dot" style="background: ${t.accent};"></div>
                         <div class="theme-name">${t.name}</div>
                     </div>
@@ -182,7 +195,11 @@ function renderAppearanceTab(container) {
             card.classList.add('selected');
             applyWallpaper(wallId);
             sound.playClick();
-            story.showToast('🖼️ Wallpaper Applied', `Set desktop wallpaper to ${wallId}.`, 'success');
+            if (!isInstalled) {
+                story.showToast('🚧 Work In Progress', 'Wallpaper changes in Live Media are preview-only. Install KryptonOS to persist.', 'warning');
+            } else {
+                story.showToast('🖼️ Wallpaper Applied', `Set desktop wallpaper to ${wallId}.`, 'success');
+            }
         });
     });
 
@@ -219,6 +236,11 @@ function renderAppearanceTab(container) {
     // Theme Selection click
     container.querySelectorAll('.theme-card').forEach(card => {
         card.addEventListener('click', () => {
+            if (!isInstalled) {
+                sound.playError();
+                story.showToast('🔒 Themes Locked', 'Modern desktop themes require the installed Krypton OS suite. Please install the OS first.', 'error');
+                return;
+            }
             const themeId = card.getAttribute('data-theme-id');
             container.querySelectorAll('.theme-card').forEach(c => c.classList.remove('selected'));
             card.classList.add('selected');
@@ -266,6 +288,7 @@ export function applyWallpaper(wallId, customUrl = '') {
    2. Users & Accounts Tab
    -------------------------------------------------------------------------- */
 function renderUsersTab(container) {
+    const isInstalled = localStorage.getItem('krypton_os_installed') === 'true';
     const passwdContent = vfs.readFile('/etc/passwd') || 'root:x:0:0:root:/root:/bin/bash\nguest:x:1000:1000:Guest User,,,:/home/guest:/bin/bash';
     const users = [];
 
@@ -286,6 +309,13 @@ function renderUsersTab(container) {
             <h3>👥 User Accounts & Access Control</h3>
             <p class="settings-subtext">Manage system accounts, user groups, and credentials (/etc/passwd).</p>
         </div>
+
+        ${!isInstalled ? `
+            <div style="padding: 10px 14px; background: rgba(239,68,68,0.12); border: 1px solid #ef4444; border-radius: 8px; color: #fca5a5; font-size: 12px; margin-bottom: 14px; display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 16px;">🔒</span>
+                <div><strong>Live Media Session Restricted:</strong> You cannot add accounts or provision more users in the Live Media installer session. Run <code>krypton-installer</code> to install KryptonOS and configure user accounts.</div>
+            </div>
+        ` : ''}
 
         <!-- Active User Profile Card -->
         <div class="settings-section-box">
@@ -311,7 +341,9 @@ function renderUsersTab(container) {
         <div class="settings-section-box">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
                 <h4 class="section-title" style="margin: 0;">Registered System Accounts</h4>
-                <button id="add-user-modal-btn" style="padding: 6px 12px; background: rgba(0,229,255,0.2); border: 1px solid var(--accent-primary); border-radius: 6px; color: #fff; font-size: 12px; cursor: pointer;">+ Add User Account</button>
+                <button id="add-user-modal-btn" style="padding: 6px 12px; background: ${isInstalled ? 'rgba(0,229,255,0.2)' : 'rgba(255,255,255,0.05)'}; border: 1px solid ${isInstalled ? 'var(--accent-primary)' : 'rgba(255,255,255,0.15)'}; border-radius: 6px; color: ${isInstalled ? '#fff' : '#64748b'}; font-size: 12px; cursor: ${isInstalled ? 'pointer' : 'not-allowed'};" title="${isInstalled ? 'Provision new user account' : 'Account creation is locked in Live Media session'}">
+                    ${isInstalled ? '+ Add User Account' : '🔒 + Add User (Locked in Live Media)'}
+                </button>
             </div>
             <table class="settings-table" style="width: 100%; border-collapse: collapse; font-size: 13px;">
                 <thead>
@@ -367,6 +399,11 @@ function renderUsersTab(container) {
     const saveBtn = container.querySelector('#save-user-btn');
 
     toggleBtn?.addEventListener('click', () => {
+        if (!isInstalled) {
+            sound.playError();
+            story.showToast('🔒 Action Locked', 'Cannot add new users in Live Media. Please install KryptonOS first.', 'error');
+            return;
+        }
         formBox.style.display = formBox.style.display === 'none' ? 'block' : 'none';
     });
 
@@ -540,10 +577,12 @@ function renderDateTimeTab(container) {
    4. Displays & Audio Tab
    -------------------------------------------------------------------------- */
 function renderDisplayTab(container) {
+    const volPct = Math.round(sound.volume * 100);
+
     container.innerHTML = `
         <div class="settings-header">
             <h3>🖥️ Displays & System Audio</h3>
-            <p class="settings-subtext">Manage screen resolution, scale factors, compositor, and audio feedback.</p>
+            <p class="settings-subtext">Manage screen resolution, scale factors, compositor, and master volume output.</p>
         </div>
 
         <div class="settings-section-box">
@@ -557,16 +596,37 @@ function renderDisplayTab(container) {
         </div>
 
         <div class="settings-section-box">
-            <h4 class="section-title">🔊 System Audio & Sound Effects</h4>
-            <label style="display: flex; align-items: center; gap: 10px; font-size: 13px; cursor: pointer; margin-top: 6px;">
-                <input type="checkbox" id="snd-toggle" ${sound.enabled ? 'checked' : ''}>
+            <h4 class="section-title">🔊 Master Audio Output (PulseAudio / PipeWire)</h4>
+            <div style="display: flex; align-items: center; gap: 12px; margin-top: 10px;">
+                <span id="set-vol-icon" style="font-size: 18px;">${sound.muted ? '🔇' : (volPct <= 50 ? '🔉' : '🔊')}</span>
+                <input type="range" id="set-vol-slider" min="0" max="100" value="${sound.muted ? 0 : volPct}" style="flex: 1; accent-color: #00e5ff; cursor: pointer;">
+                <span id="set-vol-val" style="font-family: monospace; font-weight: bold; width: 45px; color: var(--accent-primary);">${sound.muted ? 'MUTED' : `${volPct}%`}</span>
+            </div>
+
+            <label style="display: flex; align-items: center; gap: 10px; font-size: 13px; cursor: pointer; margin-top: 14px;">
+                <input type="checkbox" id="snd-toggle" ${sound.enabled ? 'checked' : ''} style="accent-color: #00e5ff;">
                 <span>Enable UI click sounds, window actions, and terminal bell alerts</span>
             </label>
         </div>
     `;
 
+    const volSlider = container.querySelector('#set-vol-slider');
+    const volVal = container.querySelector('#set-vol-val');
+    const volIcon = container.querySelector('#set-vol-icon');
+
+    volSlider?.addEventListener('input', (e) => {
+        const v = parseInt(e.target.value, 10);
+        sound.setVolume(v / 100);
+        volVal.textContent = `${v}%`;
+        volIcon.textContent = v === 0 ? '🔇' : (v <= 50 ? '🔉' : '🔊');
+    });
+
+    volSlider?.addEventListener('change', () => {
+        sound.playSuccess();
+    });
+
     container.querySelector('#snd-toggle')?.addEventListener('change', (e) => {
-        sound.enabled = e.target.checked;
+        sound.setEnabled(e.target.checked);
         if (sound.enabled) sound.playClick();
         story.showToast('🔊 Audio Settings', `System sound feedback ${sound.enabled ? 'enabled' : 'muted'}.`, 'info');
     });
@@ -576,12 +636,44 @@ function renderDisplayTab(container) {
    5. About System Tab
    -------------------------------------------------------------------------- */
 function renderAboutTab(container) {
+    const isInstalled = localStorage.getItem('krypton_os_installed') === 'true';
+    const isUpgraded = localStorage.getItem('krypton_upgraded_lts') === 'true';
+
     const hostnameNode = vfs.getNode('/etc/hostname');
     const curHostname = hostnameNode ? hostnameNode.content.trim() : 'krypton-station';
 
     const osRel = vfs.readFile('/etc/os-release') || '';
     const prettyMatch = osRel.match(/PRETTY_NAME="([^"]+)"/);
-    const osTitle = prettyMatch ? prettyMatch[1] : 'Krypton 1.0.0.0 LTS';
+
+    let osTitle = 'Krypton OS 0.1 Alpha';
+    let osSubtitle = 'Live Installer Media (Read-Only ISO Environment)';
+    let kernelVer = 'Linux 2.0.0.14-generic-krypton (x86_64)';
+    let bootMedium = 'SanDisk Ultra USB 3.0 32GB (/dev/sda1 - Live ISO)';
+    let storageStatus = 'Samsung SSD 980 PRO 1TB (/dev/nvme0n1 - Unpartitioned)';
+    let envStatus = 'Live Session (Read-Only) - Run krypton-installer';
+
+    if (isInstalled) {
+        if (isUpgraded) {
+            osTitle = prettyMatch ? prettyMatch[1] : 'Krypton 1.0.0.0 LTS';
+            osSubtitle = 'Production-Grade Linux Sandbox & Desktop Simulator';
+            kernelVer = 'Linux 6.10.0-krypton-generic (x86_64)';
+            bootMedium = 'Samsung SSD 980 PRO 1TB (/dev/nvme0n1p2 - ext4 rootfs)';
+            storageStatus = 'Samsung SSD 980 PRO 1TB (/dev/nvme0n1p2 - ext4 mounted)';
+            envStatus = 'Installed Production Workstation (Linux 6.10 LTS)';
+        } else {
+            osTitle = 'Krypton OS 0.1 Alpha (Base Installed)';
+            osSubtitle = 'Base Workstation Deployment (Legacy Alpha Kernel)';
+            kernelVer = 'Linux 2.0.0.14-generic-krypton (x86_64)';
+            bootMedium = 'Samsung SSD 980 PRO 1TB (/dev/nvme0n1p2 - ext4 rootfs)';
+            storageStatus = 'Samsung SSD 980 PRO 1TB (/dev/nvme0n1p2 - ext4 mounted)';
+            envStatus = 'Base Installation - Run apt update && apt upgrade for 1.0 LTS';
+        }
+    }
+
+    const cpuModel = (typeof window !== 'undefined' && window.telemetry)
+        ? window.telemetry.getFormattedCpuModel()
+        : `Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz (${navigator.hardwareConcurrency || 8} Threads)`;
+    const totalMemMb = (navigator.deviceMemory || 16) * 1024;
 
     container.innerHTML = `
         <div class="settings-header">
@@ -590,11 +682,11 @@ function renderAboutTab(container) {
         </div>
 
         <div class="settings-section-box" style="display: flex; gap: 18px; align-items: center;">
-            <div style="font-size: 42px;">⚛️</div>
+            <div style="font-size: 42px;">${isInstalled && isUpgraded ? '⚛️' : '💿'}</div>
             <div>
                 <h4 style="margin: 0; font-size: 20px; color: #fff;">${escapeHtml(osTitle)}</h4>
                 <div style="font-size: 12px; color: #94a3b8; margin-top: 4px;">
-                    Production-Grade Linux Sandbox & Virtualized Desktop Simulator
+                    ${escapeHtml(osSubtitle)}
                 </div>
             </div>
         </div>
@@ -603,20 +695,32 @@ function renderAboutTab(container) {
             <table class="settings-table" style="width: 100%; border-collapse: collapse; font-size: 13px;">
                 <tbody>
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
-                        <td style="padding: 8px 6px; color: #94a3b8; width: 140px;">Kernel Version</td>
-                        <td style="padding: 8px 6px; font-family: monospace; color: #00e5ff;">Linux 6.10.0-krypton-generic (x86_64)</td>
+                        <td style="padding: 8px 6px; color: #94a3b8; width: 140px;">OS Version</td>
+                        <td style="padding: 8px 6px; font-family: monospace; font-weight: bold; color: ${isInstalled && isUpgraded ? '#00e5ff' : '#fbbf24'};">${escapeHtml(osTitle)}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
+                        <td style="padding: 8px 6px; color: #94a3b8;">Kernel Version</td>
+                        <td style="padding: 8px 6px; font-family: monospace; color: #00e5ff;">${escapeHtml(kernelVer)}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
+                        <td style="padding: 8px 6px; color: #94a3b8;">Environment Mode</td>
+                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">${escapeHtml(envStatus)}</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
                         <td style="padding: 8px 6px; color: #94a3b8;">Processor</td>
-                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz (16 Threads)</td>
+                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">${escapeHtml(cpuModel)}</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
                         <td style="padding: 8px 6px; color: #94a3b8;">System Memory</td>
-                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">16384 MB DDR4-3200 Dual-Channel</td>
+                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">${totalMemMb} MB DDR4-3200 Dual-Channel OK</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
-                        <td style="padding: 8px 6px; color: #94a3b8;">Storage Drive</td>
-                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">Samsung SSD 980 PRO 1TB (PCIe 4.0 NVMe M.2)</td>
+                        <td style="padding: 8px 6px; color: #94a3b8;">Boot Medium</td>
+                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">${escapeHtml(bootMedium)}</td>
+                    </tr>
+                    <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
+                        <td style="padding: 8px 6px; color: #94a3b8;">Storage Target</td>
+                        <td style="padding: 8px 6px; font-family: monospace; color: #fff;">${escapeHtml(storageStatus)}</td>
                     </tr>
                     <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
                         <td style="padding: 8px 6px; color: #94a3b8;">System Hostname</td>
@@ -637,3 +741,5 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
 }
+
+export default openSettings;

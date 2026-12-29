@@ -78,3 +78,5 @@ export function openCalculator() {
         content: content
     });
 }
+
+export default openCalculator;
